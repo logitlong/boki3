@@ -1,9 +1,9 @@
-import { ico } from './lib/icons.js?v=21';
-import { loadVoice, hasVoice, sayBtn, setVoiceSource } from './lib/voice.js?v=21';
-import { createCloud, merge3, patch } from './lib/cloud.js?v=21';
-import { localDay, addDays, diffDays, weekday, parseAmount, grade, nextReview, inWrongBook, schedule, cellsOf, gradeSheet } from './logic.js?v=21';
-import { pickAI, askAPI, mountAI, useRelay } from './lib/aicore.js?v=21';
-import { SYSTEM, EXPLAIN, SUBS, TEACHER, PLAN, compose } from './prompt.js?v=21';
+import { ico } from './lib/icons.js?v=22';
+import { loadVoice, hasVoice, sayBtn, setVoiceSource } from './lib/voice.js?v=22';
+import { createCloud, merge3, patch } from './lib/cloud.js?v=22';
+import { localDay, addDays, diffDays, weekday, parseAmount, grade, nextReview, inWrongBook, schedule, cellsOf, gradeSheet } from './logic.js?v=22';
+import { pickAI, askAPI, mountAI, useRelay } from './lib/aicore.js?v=22';
+import { SYSTEM, EXPLAIN, SUBS, TEACHER, PLAN, compose } from './prompt.js?v=22';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -41,7 +41,7 @@ if (location.hash.startsWith('#/carry/')) {
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); cloud.touch(); } catch { toast('进度没存上：浏览器空间不足，或正在无痕模式'); } }
 const reread = () => patch(S, load()); // 另一个标签页改了进度。原地改，正在做的题不会断开
 addEventListener('storage', e => { if (e.key === KEY) reread(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) reread(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; reread(); if (qById && AI.state !== 'ok' && Date.now() - aiAt > 10000) checkAI(); }); // 回到页面时，顺便看看启动窗口开了没有
 
 // ---------- 线上版和同步：内容和进度放在只有本人能读的私有仓库 ----------
 // 两台设备都动过同一样东西时：闪卡和错题取更该复习的那个；正在考的模拟题以这台为准
@@ -165,15 +165,23 @@ function paintAI() {
     : AI.state === 'out' ? ['bad', 'Claude 未登录', '请在终端运行 claude 登录一次'] : ['bad', 'AI 没连上', AI.detail || ''];
   b.className = 'ai-dot ' + c; b.lastChild.textContent = t; b.title = tip;
 }
-async function checkAI() {
+// 线上版连不上本机时说清楚原因：Chrome 没放行，还是启动窗口没开（或还是旧的）
+async function noLocal() {
+  let p = ''; for (const name of ['loopback-network', 'local-network-access']) try { p = (await navigator.permissions.query({ name })).state; break; } catch {}
+  return p === 'denied' ? 'Chrome 不让这个网站连本机的 Claude。点地址栏左边的图标，进「网站设置」，把访问本机应用改成允许，再刷新。'
+    : p === 'prompt' ? '等你允许：Chrome 问要不要访问这台设备上的应用时，点「允许」。' : '在这台电脑上重新双击「启动.command」，就能用本机的 Claude；也可以在「设置」填 API 密钥。';
+}
+let probing = null, aiAt = 0;
+const checkAI = () => probing ||= probe().finally(() => { probing = null; });
+async function probe() {
   paintAI();
-  if (cloud.online && !matchMedia('(any-pointer: fine)').matches) AI = { state: 'none', detail: '请到「设置」选一家 AI，填上 API 密钥。' };
+  if (cloud.online && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) AI = { state: 'none', detail: '请到「设置」选一家 AI，填上 API 密钥。' };
   else try {
     const o = { cache: 'no-store', ...(HERE ? { signal: AbortSignal.timeout(120000) } : {}) }; // 线上版第一次会问要不要允许访问本机，等久一点
     const r = await fetch(HERE + '/api/health', o), h = r.ok ? await r.json() : null;
     AI = h?.app === 'boki3' ? await (await fetch(HERE + '/api/ai-status', o)).json() : { state: 'old', detail: '现在开着的是旧的启动窗口。' + RESTART };
-  } catch { AI = cloud.online ? { state: 'none', detail: '请到「设置」选一家 AI，填上 API 密钥。' } : { state: 'old', detail: '启动窗口可能关掉了，请再双击一次「启动.command」。' }; }
-  paintAI(); if (location.hash === '#/data' && $('#aiset') && !$('#aiset form')) aiPanel();
+  } catch { AI = cloud.online ? { state: 'none', detail: await noLocal() } : { state: 'old', detail: '启动窗口可能关掉了，请再双击一次「启动.command」。' }; }
+  aiAt = Date.now(); paintAI(); if (location.hash === '#/data' && $('#aiset') && !$('#aiset form')) aiPanel();
 }
 const aiPanel = () => mountAI($('#aiset'), { prefix: 'boki3', local: AI.state === 'ok', noLocal: AI.state === 'checking' ? '正在连接' : '这台设备上没有连上', onChange: paintAI });
 async function ask({ prompt, light, onText = () => {}, signal }) {
